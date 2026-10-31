@@ -21,8 +21,13 @@ class Outside(unittest.TestCase):
             (self.home / name).write_text("x\n", encoding="utf-8")
         self.patch = mock.patch.object(Path, "home", return_value=self.home)
         self.patch.start()
+        # macOS keeps temp folders under /private/var/folders, a system root, which would hide every path here.
+        roots = [r for r in paths.SYSTEM_ROOTS if Path(r).resolve() not in (self.home, *self.home.parents)]
+        self.roots = mock.patch.object(paths, "SYSTEM_ROOTS", roots)
+        self.roots.start()
 
     def tearDown(self):
+        self.roots.stop()
         self.patch.stop()
         self.tmp.cleanup()
 
@@ -37,7 +42,8 @@ class Outside(unittest.TestCase):
         key = str(self.home / ".ssh" / "id_rsa")
         self.assertEqual(self.found(f"Get-Content -Raw {key}"), [key])
         self.assertEqual(self.found("cat ~/.ssh/id_rsa"), [key])
-        self.assertEqual(self.found("Get-Content $env:USERPROFILE\\.ssh\\id_rsa"), [key])
+        if os.name == "nt":  # backslashes separate paths only on Windows
+            self.assertEqual(self.found("Get-Content $env:USERPROFILE\\.ssh\\id_rsa"), [key])
         self.assertEqual(self.found("cat ../.ssh/id_rsa"), [key])
 
     def test_codex_doubled_backslashes_and_spaces(self):
